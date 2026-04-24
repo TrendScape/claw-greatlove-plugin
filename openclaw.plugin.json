@@ -1,0 +1,9 @@
+{
+  "id": "greatlove",
+  "channels": ["greatlove"],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {}
+  }
+}

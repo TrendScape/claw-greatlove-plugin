@@ -1,0 +1,29 @@
+[Unit]
+Description=GreatLove auto-writer (writes pluginToken into OpenClaw config on pair)
+Documentation=https://github.com/greatlove/claw-greatlove-plugin
+After=network-online.target
+Wants=network-online.target
+# Start before openclaw-gateway so initial config is applied before gateway reads it
+Before=openclaw-gateway.service
+
+[Service]
+Type=simple
+# Run as root so we can write /home/openclaw/.openclaw/openclaw.json regardless
+# of owner, and systemctl restart openclaw-gateway. The service_role key in
+# /etc/greatlove-auto-writer/env is already root:root 0600, same trust level.
+User=root
+EnvironmentFile=/etc/greatlove-auto-writer/env
+WorkingDirectory=/opt/greatlove-auto-writer
+ExecStart=/usr/bin/node /opt/greatlove-auto-writer/auto-writer.mjs
+Restart=always
+RestartSec=15
+StandardOutput=journal
+StandardError=journal
+
+# Hardening
+NoNewPrivileges=false
+ProtectSystem=full
+ReadWritePaths=/home/openclaw/.openclaw /run
+
+[Install]
+WantedBy=multi-user.target

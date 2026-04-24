@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>my-chat · 绑定 OpenClaw</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  :root {
+    --bg:#f7f7f8; --card:#fff; --line:#e7e7eb; --fg:#0f0f10; --muted:#6b6b73;
+    --accent:#e91e63; --ok:#10b981; --danger:#dc2626;
+  }
+  * { box-sizing: border-box; }
+  body { font: 15px/1.55 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--fg); margin: 0; padding: 24px; min-height: 100vh; }
+  .wrap { max-width: 460px; margin: 40px auto; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 28px; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 24px; }
+  label { display:block; font-size: 13px; color: var(--muted); margin-bottom:6px; }
+  input[type=email], input[type=password] { width:100%; padding:10px 12px; border:1px solid var(--line); border-radius: 8px; font: inherit; margin-bottom: 12px; }
+  input.code { width:100%; font: 600 34px/1 ui-monospace, Menlo, monospace; text-align:center; letter-spacing: 10px; padding:14px; border:1px solid var(--line); border-radius: 10px; margin-bottom: 12px; }
+  button { padding: 12px 18px; border: 0; border-radius: 10px; font: 500 15px/1 inherit; cursor: pointer; width:100%; }
+  .primary { background: var(--accent); color: #fff; }
+  .ghost { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+  button[disabled] { opacity:.5; cursor: not-allowed; }
+  .result { margin-top: 16px; padding: 14px; border-radius: 10px; background: #ecfdf5; color: #047857; font-size: 14px; display:none; }
+  .result.err { background: #fef2f2; color: #b91c1c; }
+  .result.show { display:block; }
+  .user { font-size: 12px; color: var(--muted); margin-bottom:16px; }
+  a { color: var(--accent); }
+  .hide { display:none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <!-- 未登录（默认显示，refresh 后才切换到 pair-card） -->
+  <div id="login-card" class="card">
+    <h1>登录</h1>
+    <div class="sub">先登录 my-chat 账号才能绑定 OpenClaw</div>
+    <label>邮箱</label>
+    <input id="li-email" type="email" autocomplete="email" />
+    <label>密码</label>
+    <input id="li-pw" type="password" autocomplete="current-password" />
+    <button id="btn-login" class="primary">登录</button>
+    <div id="login-result" class="result" style="margin-top:12px"></div>
+  </div>
+
+  <!-- 已登录 → 输码 -->
+  <div id="pair-card" class="card hide">
+    <h1>绑定 OpenClaw</h1>
+    <div class="user" id="user-label"></div>
+    <div class="sub">在 OpenClaw 终端运行 <code>./scripts/pair.sh</code>，然后把屏幕上显示的 6 位验证码输入这里。</div>
+    <label>验证码</label>
+    <input id="code" class="code" inputmode="numeric" maxlength="7" placeholder="000000" />
+    <button id="btn-confirm" class="primary">确认绑定</button>
+    <div id="result" class="result"></div>
+    <div style="text-align:center; margin-top:16px">
+      <a href="index.html">← 返回聊天</a>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+const SUPABASE_URL = "https://edaygteqqoqezshlxmmx.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_l4cLCAsFLKNjqYr5zekVmw_IPiUxha2";
+const API = `${SUPABASE_URL}/functions/v1/greatlove-plugin`;
+
+const $ = (id) => document.getElementById(id);
+
+// Pretty format code input as 3-3
+$("code").addEventListener("input", (e) => {
+  const t = e.target;
+  let v = t.value.replace(/\D/g, "").slice(0, 6);
+  if (v.length > 3) v = v.slice(0, 3) + " " + v.slice(3);
+  t.value = v;
+});
+
+function showLoginMsg(msg, isErr = false) {
+  const el = $("login-result");
+  el.textContent = msg;
+  el.className = "result show" + (isErr ? " err" : "");
+}
+
+// Shared session storage (same key as index.html)
+const SESSION_KEY = "greatlove-session";
+function readSession() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+    if (!s?.access_token) return null;
+    if (s.expires_at && s.expires_at * 1000 < Date.now()) return null;
+    return s;
+  } catch { return null; }
+}
+function writeSession(s) { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); }
+let currentSession = readSession();
+
+async function signInDirect(email, password, timeoutMs = 15000) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort("timeout"), timeoutMs);
+  try {
+    const r = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+      method: "POST",
+      headers: { apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+      signal: ctrl.signal,
+    });
+    clearTimeout(t);
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      return { error: { message: data.error_description || data.msg || data.message || `HTTP ${r.status}` } };
+    }
+    return { data };
+  } catch (e) {
+    clearTimeout(t);
+    const msg = e?.name === "AbortError"
+      ? `请求超时（${timeoutMs/1000}s）——网络或 Supabase 不可达`
+      : (e?.message || String(e));
+    return { error: { message: msg } };
+  }
+}
+
+function showLoggedInUI(email) {
+  $("user-label").textContent = `已登录：${email}`;
+  $("login-card").classList.add("hide");
+  $("pair-card").classList.remove("hide");
+}
+
+$("btn-login").addEventListener("click", async () => {
+  const email = $("li-email").value.trim();
+  const password = $("li-pw").value;
+  if (!email || !password) {
+    showLoginMsg("请输入邮箱和密码", true);
+    return;
+  }
+  $("btn-login").disabled = true;
+  showLoginMsg("登录中…");
+  const { data, error } = await signInDirect(email, password);
+  if (error) {
+    showLoginMsg(`❌ ${error.message}`, true);
+    $("btn-login").disabled = false;
+    return;
+  }
+  // Stash session (localStorage — shared with index.html) for the confirm step
+  currentSession = data;
+  writeSession(data);
+  showLoginMsg("✅ 登录成功");
+  showLoggedInUI(data.user?.email || email);
+});
+
+// If already logged in (coming from index.html or recent visit), skip login card
+if (currentSession) {
+  showLoggedInUI(currentSession.user?.email || "(已登录)");
+}
+
+// Press Enter in password field submits
+$("li-pw").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") $("btn-login").click();
+});
+
+// Default view: login card. UI swap happens after successful signInDirect.
+
+function show(msg, isErr = false) {
+  const el = $("result");
+  el.textContent = msg;
+  el.className = "result show" + (isErr ? " err" : "");
+}
+
+$("btn-confirm").addEventListener("click", async () => {
+  const code = $("code").value.replace(/\D/g, "");
+  if (code.length !== 6) {
+    show("请输入 6 位数字验证码", true);
+    return;
+  }
+  if (!currentSession?.access_token) {
+    show("会话已失效，请重新登录", true);
+    $("pair-card").classList.add("hide");
+    $("login-card").classList.remove("hide");
+    return;
+  }
+  $("btn-confirm").disabled = true;
+  show("绑定中...");
+
+  try {
+    const resp = await fetch(`${API}/pair/complete`, {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${currentSession.access_token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ code }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) {
+      show(`❌ ${data.error || `HTTP ${resp.status}`}`, true);
+      return;
+    }
+    show(`✅ 已绑定：${data.tokenName || "OpenClaw"} · ${data.userEmail || ""}，正在跳回聊天…`);
+    $("code").value = "";
+    // 绑定成功 → 2 秒后跳聊天页
+    setTimeout(() => { window.location.href = "index.html"; }, 1500);
+  } catch (e) {
+    show(`❌ ${e.message}`, true);
+  } finally {
+    $("btn-confirm").disabled = false;
+  }
+});
+</script>
+</body>
+</html>

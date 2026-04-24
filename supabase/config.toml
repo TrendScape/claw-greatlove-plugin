@@ -1,0 +1,8 @@
+# GreatLove OpenClaw Plugin - Supabase 项目配置
+# 用 `supabase link --project-ref edaygteqqoqezshlxmmx` 绑定远端项目
+
+project_id = "edaygteqqoqezshlxmmx"
+
+[functions.greatlove-plugin]
+verify_jwt = false          # 我们用自己的 pluginToken 校验，不走 Supabase 的 JWT
+import_map = "./functions/greatlove-plugin/deno.json"

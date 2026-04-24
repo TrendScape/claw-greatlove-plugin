@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>绑定 GreatLove · OpenClaw</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  :root {
+    --bg:#0f1220; --card:#1a1d2e; --fg:#f5f5f7; --muted:#9e9eae; --line:#2e3146;
+    --accent:#ff5e7a; --accent-fg:#fff; --ok:#10b981;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 15px/1.55 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--fg); display:flex; align-items:center; justify-content:center; padding: 20px; }
+  .wrap { max-width: 460px; width: 100%; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 32px; box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 28px; }
+  .step { display:flex; align-items: flex-start; gap: 12px; padding: 14px 0; border-top: 1px solid var(--line); }
+  .step:first-of-type { border-top: 0; padding-top: 0; }
+  .step-num { display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px; border-radius:50%; background: var(--accent); color: var(--accent-fg); font-weight:600; font-size:13px; flex-shrink: 0; }
+  .step-body h3 { margin: 0 0 4px; font-size:15px; }
+  .step-body p { margin: 0; color: var(--muted); font-size:13px; }
+
+  .code-box { font: 700 44px/1 ui-monospace, Menlo, monospace; letter-spacing: 14px; text-align: center; padding: 24px 12px; border-radius: 12px; border: 2px dashed var(--line); margin: 20px 0; color: var(--fg); }
+  .code-box.pending { color: var(--muted); border-color: var(--line); }
+
+  .qr { display:block; width: 200px; height: 200px; margin: 0 auto 16px; background: #fff; padding: 12px; border-radius: 12px; }
+
+  button { width: 100%; padding: 14px; background: var(--accent); color: var(--accent-fg); border: 0; border-radius: 12px; font: 600 15px/1 inherit; cursor: pointer; margin-top: 8px; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.secondary { background: transparent; border: 1px solid var(--line); color: var(--fg); }
+
+  .status { padding: 10px 14px; border-radius: 8px; font-size: 13px; text-align:center; margin-top: 12px; min-height: 20px; }
+  .status.ok    { background: rgba(16,185,129,.15); color: var(--ok); }
+  .status.err   { background: rgba(220,38,38,.15); color: #f87171; }
+  .status.info  { background: rgba(255,94,122,.10); color: var(--accent); }
+
+  .done .code-box { display: none; }
+  .hide { display: none !important; }
+  details { margin-top: 20px; font-size: 13px; color: var(--muted); }
+  summary { cursor: pointer; }
+  details code { background: var(--bg); padding: 2px 6px; border-radius: 4px; }
+  .link { color: var(--accent); text-decoration: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card" id="card">
+    <h1>🔗 绑定 OpenClaw · GreatLove</h1>
+    <div class="sub">把这台 OpenClaw 连接到你的 GreatLove 账号，之后在 GreatLove APP 里发的消息，AI 会自动回复。</div>
+
+    <!-- 初始状态：点击开始 -->
+    <div id="ready-view">
+      <div class="step"><span class="step-num">1</span><div class="step-body"><h3>点下面按钮</h3><p>会生成一个 6 位数字验证码和二维码</p></div></div>
+      <div class="step"><span class="step-num">2</span><div class="step-body"><h3>打开 GreatLove APP</h3><p>进入"AI 助手 → 绑定 OpenClaw"，扫码或输入 6 位数字</p></div></div>
+      <div class="step"><span class="step-num">3</span><div class="step-body"><h3>等绑定完成</h3><p>这个页面会自动显示"✅ 已绑定"，连接就建好了</p></div></div>
+      <button id="btn-start">开始绑定</button>
+    </div>
+
+    <!-- 配对进行中：显示验证码 + QR -->
+    <div id="pairing-view" class="hide">
+      <div class="code-box" id="code-text">— — — — — —</div>
+      <img id="qr-img" class="qr hide" alt="pair QR" />
+      <div class="status info" id="status-msg">在 GreatLove APP 中输入上面 6 位数字（5 分钟内有效）</div>
+      <button class="secondary" id="btn-cancel">取消</button>
+    </div>
+
+    <!-- 成功 -->
+    <div id="success-view" class="hide">
+      <div class="status ok" style="font-size: 18px; padding: 18px;">✅ 已绑定</div>
+      <p id="success-email" style="text-align:center; color: var(--muted); margin: 10px 0 0;"></p>
+      <details>
+        <summary>接下来：重启 OpenClaw gateway（管理员一次性操作）</summary>
+        <p>在 OpenClaw 主机上运行：<br><code>systemctl --user restart openclaw-gateway</code></p>
+        <p>或通过 OpenClaw dashboard 的"重启"按钮。</p>
+      </details>
+      <button id="btn-close" style="margin-top: 16px;">完成</button>
+    </div>
+
+    <!-- 错误 -->
+    <div id="error-view" class="hide">
+      <div class="status err" id="error-msg">失败</div>
+      <button class="secondary" id="btn-retry" style="margin-top: 10px;">再试一次</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+// ============================================================
+// 配置
+// ============================================================
+const API = "https://edaygteqqoqezshlxmmx.supabase.co/functions/v1/greatlove-plugin";
+// 如果 OpenClaw gateway 开在本机且插件已加载，我们可以走 gateway 方法直接写配置
+const OPENCLAW_GATEWAY = "ws://127.0.0.1:18789/";
+
+// ============================================================
+// UI helpers
+// ============================================================
+const $ = (id) => document.getElementById(id);
+const show = (id) => $(id).classList.remove("hide");
+const hide = (id) => $(id).classList.add("hide");
+const swapTo = (id) => {
+  ["ready-view", "pairing-view", "success-view", "error-view"].forEach(v => (v === id ? show(v) : hide(v)));
+};
+
+// ============================================================
+// QR helper (via qrserver.com free endpoint; no dep)
+// ============================================================
+function qrUrlFor(text) {
+  return `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(text)}&margin=8`;
+}
+
+// ============================================================
+// State
+// ============================================================
+let currentPair = null;
+let pollingTimer = null;
+let cancelled = false;
+
+// ============================================================
+// 开始配对
+// ============================================================
+$("btn-start").addEventListener("click", startPairing);
+$("btn-cancel").addEventListener("click", () => {
+  cancelled = true;
+  clearTimeout(pollingTimer);
+  swapTo("ready-view");
+});
+$("btn-retry").addEventListener("click", startPairing);
+$("btn-close").addEventListener("click", () => {
+  swapTo("ready-view");
+});
+
+async function startPairing() {
+  cancelled = false;
+  swapTo("pairing-view");
+  $("code-text").textContent = "— — — — — —";
+  $("qr-img").classList.add("hide");
+  $("status-msg").textContent = "生成验证码...";
+
+  let startResp;
+  try {
+    const r = await fetch(`${API}/pair/start`, { method: "POST" });
+    startResp = await r.json();
+    if (!startResp.code) throw new Error(startResp.error || "no code");
+  } catch (err) {
+    return showError(`无法连接 GreatLove 服务器：${err.message}`);
+  }
+
+  const { code, watcherToken, expiresInSeconds = 300, pollIntervalSeconds = 2 } = startResp;
+  currentPair = { code, watcherToken, expiresAt: Date.now() + expiresInSeconds * 1000 };
+
+  // 显示 code
+  const pretty = code.length === 6 ? `${code[0]} ${code[1]} ${code[2]}  ${code[3]} ${code[4]} ${code[5]}` : code;
+  $("code-text").textContent = pretty;
+
+  // 显示 QR (deep link)
+  const qrPayload = `greatlove://pair?code=${code}&api=${encodeURIComponent(API)}`;
+  $("qr-img").src = qrUrlFor(qrPayload);
+  $("qr-img").classList.remove("hide");
+
+  $("status-msg").textContent = `请在 GreatLove APP 中输入 ${code}（或扫码），${expiresInSeconds} 秒内有效`;
+
+  // 开始轮询
+  pollStatus(pollIntervalSeconds * 1000);
+}
+
+async function pollStatus(intervalMs) {
+  if (cancelled || !currentPair) return;
+  if (Date.now() > currentPair.expiresAt) {
+    return showError("验证码已过期，请重新开始");
+  }
+
+  try {
+    const r = await fetch(`${API}/pair/status`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: currentPair.code, watcherToken: currentPair.watcherToken }),
+    });
+    const data = await r.json();
+
+    if (data.status === "claimed") {
+      return onClaimed(data);
+    }
+    if (data.status === "expired") {
+      return showError("验证码已过期，请重新开始");
+    }
+  } catch (err) {
+    // transient → retry
+  }
+
+  pollingTimer = setTimeout(() => pollStatus(intervalMs), intervalMs);
+}
+
+async function onClaimed(data) {
+  swapTo("success-view");
+  $("success-email").textContent = data.userEmail ? `绑定到 ${data.userEmail}` : "";
+
+  // 尝试通过 OpenClaw gateway 直接写配置（如果可达）
+  try {
+    await writeConfigViaGateway(data);
+  } catch {
+    // Gateway 不可达就不写；用户看到 "restart gateway" 提示自己 CLI 一下
+    // 对于 GreatLove 托管 OpenClaw，这步由服务端完成
+  }
+}
+
+async function writeConfigViaGateway(claimData) {
+  // Use gateway method greatlove.pair.apply if it's registered.
+  // This is a thin wrapper; uses fetch-over-WS is complex, so we just POST
+  // back to our Edge Function with the token to confirm, gateway will pick
+  // up via its own poll. No action needed client-side beyond what /pair/complete did.
+  return; // no-op for now; pluginToken is already minted server-side
+}
+
+function showError(msg) {
+  swapTo("error-view");
+  $("error-msg").textContent = `❌ ${msg}`;
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>my-chat · 管理绑定</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  :root { --bg:#f7f7f8; --card:#fff; --line:#e7e7eb; --fg:#0f0f10; --muted:#6b6b73; --accent:#e91e63; --ok:#10b981; --danger:#dc2626; }
+  * { box-sizing: border-box; }
+  body { font: 15px/1.55 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--fg); margin: 0; padding: 24px; min-height: 100vh; }
+  .wrap { max-width: 560px; margin: 24px auto; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 24px; margin-bottom: 16px; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 20px; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: 0; }
+  .info { flex: 1; min-width: 0; }
+  .name { font-weight: 500; margin-bottom: 2px; }
+  .meta { font-size: 12px; color: var(--muted); }
+  button { padding: 8px 14px; border: 1px solid var(--line); background: transparent; color: var(--fg); border-radius: 8px; cursor: pointer; font: inherit; font-size: 14px; }
+  button.danger { border-color: var(--danger); color: var(--danger); }
+  button.danger:hover { background: var(--danger); color: #fff; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .empty { text-align: center; color: var(--muted); padding: 40px 12px; }
+  .nav { display: flex; gap: 12px; font-size: 13px; margin-bottom: 16px; }
+  .nav a { color: var(--accent); text-decoration: none; }
+  .toast { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); background: #111; color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: .2s; z-index: 10; }
+  .toast.show { opacity: 1; }
+  .toast.err { background: var(--danger); }
+  .pill { display:inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; }
+  .pill.on { background: #ecfdf5; color: #047857; }
+  .pill.off { background: #fef2f2; color: #b91c1c; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="nav">
+    <a href="index.html">← 返回聊天</a>
+    <span style="color: var(--muted)">|</span>
+    <a href="pair.html">绑定新的 OpenClaw</a>
+  </div>
+
+  <div class="card">
+    <h1>已绑定的 OpenClaw</h1>
+    <div class="sub" id="user-label">加载中...</div>
+    <div id="list">
+      <div class="empty">加载中...</div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script type="module">
+const SUPABASE_URL = "https://edaygteqqoqezshlxmmx.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_l4cLCAsFLKNjqYr5zekVmw_IPiUxha2";
+const SESSION_KEY = "greatlove-session";
+
+function readSession() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+    if (!s?.access_token) return null;
+    if (s.expires_at && s.expires_at * 1000 < Date.now()) return null;
+    return s;
+  } catch { return null; }
+}
+
+const $ = (id) => document.getElementById(id);
+const session = readSession();
+let toastTimer;
+function toast(msg, isErr = false) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.className = `toast show${isErr ? " err" : ""}`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+}
+
+if (!session) {
+  $("user-label").innerHTML = '未登录 · <a href="index.html" style="color:var(--accent)">去登录</a>';
+  $("list").innerHTML = '<div class="empty">请先登录</div>';
+} else {
+  $("user-label").textContent = `${session.user?.email || session.user?.id}`;
+  loadTokens();
+}
+
+function fmtTime(s) {
+  if (!s) return "从未使用";
+  const d = new Date(s);
+  const now = Date.now();
+  const diff = (now - d.getTime()) / 1000;
+  if (diff < 60) return "刚刚";
+  if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`;
+  return d.toLocaleString();
+}
+
+async function loadTokens() {
+  try {
+    // PostgREST 查 plugin_tokens，RLS 保证只返回自己的
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/plugin_tokens?select=id,name,enabled,created_at,last_used&order=created_at.desc`, {
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${session.access_token}`,
+      },
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const rows = await r.json();
+    renderRows(rows);
+  } catch (e) {
+    $("list").innerHTML = `<div class="empty" style="color: var(--danger)">加载失败：${e.message}</div>`;
+  }
+}
+
+function renderRows(rows) {
+  const list = $("list");
+  if (!rows.length) {
+    list.innerHTML = '<div class="empty">你还没绑定过 OpenClaw。<br><a href="pair.html" style="color: var(--accent)">去绑定一台 →</a></div>';
+    return;
+  }
+  list.innerHTML = "";
+  for (const row of rows) {
+    const div = document.createElement("div");
+    div.className = "row";
+    const statusPill = row.enabled
+      ? '<span class="pill on">启用中</span>'
+      : '<span class="pill off">已吊销</span>';
+    div.innerHTML = `
+      <div class="info">
+        <div class="name">${escapeHtml(row.name || "(未命名)")} ${statusPill}</div>
+        <div class="meta">创建 ${fmtTime(row.created_at)} · 最后活跃 ${fmtTime(row.last_used)}</div>
+      </div>
+      <div></div>
+    `;
+    const btnWrap = div.querySelector("div:last-child");
+    if (row.enabled) {
+      const btn = document.createElement("button");
+      btn.textContent = "解绑";
+      btn.className = "danger";
+      btn.addEventListener("click", () => revoke(row.id, btn));
+      btnWrap.appendChild(btn);
+    } else {
+      const btn = document.createElement("button");
+      btn.textContent = "彻底删除";
+      btn.addEventListener("click", () => remove(row.id, btn));
+      btnWrap.appendChild(btn);
+    }
+    list.appendChild(div);
+  }
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+async function revoke(id, btn) {
+  if (!confirm("解绑后那台 OpenClaw 会在 1 分钟内断开连接，确定？")) return;
+  btn.disabled = true;
+  btn.textContent = "处理中…";
+  try {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/plugin_tokens?id=eq.${id}`, {
+      method: "PATCH",
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${session.access_token}`,
+        "Content-Type": "application/json",
+        Prefer: "return=minimal",
+      },
+      body: JSON.stringify({ enabled: false }),
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text().catch(() => "")}`);
+    toast("已解绑");
+    await loadTokens();
+  } catch (e) {
+    toast(`解绑失败：${e.message}`, true);
+    btn.disabled = false;
+    btn.textContent = "解绑";
+  }
+}
+
+async function remove(id, btn) {
+  if (!confirm("彻底删除这条记录（不可恢复）？")) return;
+  btn.disabled = true;
+  btn.textContent = "处理中…";
+  try {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/plugin_tokens?id=eq.${id}`, {
+      method: "DELETE",
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${session.access_token}`,
+      },
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    toast("已删除");
+    await loadTokens();
+  } catch (e) {
+    toast(`删除失败：${e.message}`, true);
+    btn.disabled = false;
+    btn.textContent = "彻底删除";
+  }
+}
+</script>
+</body>
+</html>

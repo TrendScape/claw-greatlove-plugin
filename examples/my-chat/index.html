@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>my-chat · GreatLove Web Client</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  :root {
+    --bg:#f7f7f8; --card:#fff; --line:#e7e7eb; --fg:#0f0f10; --muted:#6b6b73;
+    --me:#2563eb; --me-fg:#fff; --bot:#fff; --bot-fg:#0f0f10;
+    --accent:#e91e63; --danger:#dc2626; --ok:#10b981;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 15px/1.55 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--fg); }
+
+  /* Layout */
+  #app { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; max-width: 760px; margin: 0 auto; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0; }
+  header .status { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; margin-left: auto; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #ccc; }
+  .dot.connected { background: var(--ok); }
+  .dot.connecting { background: #eab308; }
+  .dot.error { background: var(--danger); }
+  header button { background: transparent; border: 1px solid var(--line); color: var(--fg); padding: 6px 10px; border-radius: 6px; cursor: pointer; font: inherit; font-size: 13px; }
+  header .pair-link { text-decoration:none; font-size:18px; padding:4px 8px; color: var(--muted); }
+  header .pair-link:hover { color: var(--accent); }
+
+  /* Login */
+  #login { padding: 40px 16px; text-align: center; }
+  #login .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 24px; max-width: 360px; margin: 0 auto; text-align: left; }
+  #login h2 { margin: 0 0 8px; font-size: 18px; }
+  #login .sub { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+  #login label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  #login input { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; margin-bottom: 12px; }
+  #login .row { display: flex; gap: 8px; }
+  #login button { flex: 1; padding: 10px 14px; border: 0; border-radius: 8px; font: inherit; cursor: pointer; }
+  #login .primary { background: var(--accent); color: #fff; }
+  #login .ghost { background: transparent; border: 1px solid var(--line); color: var(--fg); }
+
+  /* Messages */
+  #messages { overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 78%; padding: 10px 14px; border-radius: 14px; white-space: pre-wrap; word-wrap: break-word; box-shadow: 0 1px 2px rgba(0,0,0,.03); }
+  .msg.me { background: var(--me); color: var(--me-fg); align-self: flex-end; border-bottom-right-radius: 4px; }
+  .msg.bot { background: var(--bot); color: var(--bot-fg); align-self: flex-start; border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+  .msg .meta { font-size: 11px; opacity: .7; margin-top: 4px; }
+  .msg img { max-width: 100%; border-radius: 8px; margin-top: 4px; }
+  .empty { text-align: center; color: var(--muted); padding: 40px 16px; }
+
+  /* Composer */
+  #composer { display: flex; gap: 8px; padding: 10px 12px; background: var(--card); border-top: 1px solid var(--line); }
+  #composer textarea { flex: 1; min-height: 40px; max-height: 120px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; resize: none; }
+  #composer button { padding: 0 18px; background: var(--me); color: #fff; border: 0; border-radius: 10px; cursor: pointer; font: inherit; }
+  #composer button:disabled { opacity: .5; cursor: not-allowed; }
+
+  .toast { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); background: #111; color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: .2s; z-index: 10; }
+  .toast.show { opacity: 1; }
+  .hide { display: none !important; }
+  .warn { background: #fef3c7; color: #92400e; padding: 8px 12px; border-radius: 6px; font-size: 12px; margin: 8px 16px; }
+</style>
+</head>
+<body>
+
+<!-- 未登录 -->
+<div id="login">
+  <div class="card">
+    <h2>my-chat</h2>
+    <div class="sub">GreatLove Web 聊天客户端 · 和 iOS/Android APP 走同一后端</div>
+    <label>邮箱</label>
+    <input id="li-email" type="email" placeholder="you@example.com" autocomplete="email" />
+    <label>密码</label>
+    <input id="li-pw" type="password" autocomplete="current-password" />
+    <div class="row">
+      <button class="primary" id="btn-login">登录</button>
+      <button class="ghost" id="btn-signup">注册</button>
+    </div>
+    <div class="sub" style="margin-top:12px; font-size:12px">
+      新账号注册后，Supabase 会发验证邮件。开发阶段可以在 Dashboard → Authentication → Users 直接确认。
+    </div>
+  </div>
+</div>
+
+<!-- 已登录 -->
+<div id="app" class="hide">
+  <header>
+    <div>
+      <h1>my-chat</h1>
+      <div id="user-email" style="font-size:11px; color: var(--muted)"></div>
+    </div>
+    <div class="status">
+      <span class="dot" id="status-dot"></span>
+      <span id="status-text">离线</span>
+    </div>
+    <a href="pair.html" class="pair-link" title="绑定新的 OpenClaw">🔗</a>
+    <a href="bindings.html" class="pair-link" title="管理已绑定的 OpenClaw">⚙️</a>
+    <button id="btn-logout">退出</button>
+  </header>
+
+  <div id="messages">
+    <div class="empty" id="empty-hint">还没有消息。随便发一句试试吧。</div>
+  </div>
+
+  <div id="composer">
+    <textarea id="input" placeholder="发消息给 AI… (Enter 发送，Shift+Enter 换行)"></textarea>
+    <button id="btn-send">发送</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script type="module">
+// ============================================================
+// 配置
+// ============================================================
+const SUPABASE_URL = "https://edaygteqqoqezshlxmmx.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_l4cLCAsFLKNjqYr5zekVmw_IPiUxha2";
+
+// ============================================================
+// Shared session (localStorage across pages)
+// ============================================================
+const SESSION_KEY = "greatlove-session";
+
+function readSession() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+    if (!s?.access_token) return null;
+    // expires_at is in seconds from epoch
+    if (s.expires_at && s.expires_at * 1000 < Date.now()) return null;
+    return s;
+  } catch { return null; }
+}
+function writeSession(s) {
+  localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+}
+function clearSessionStorage() {
+  localStorage.removeItem(SESSION_KEY);
+}
+
+let currentSession = readSession();
+
+// ============================================================
+// Supabase client — re-created after login to carry the JWT in all headers
+// ============================================================
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+function makeClient() {
+  const headers = {};
+  if (currentSession?.access_token) {
+    headers.Authorization = `Bearer ${currentSession.access_token}`;
+  }
+  return createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { headers },
+    realtime: { params: { eventsPerSecond: 10 } },
+  });
+}
+let supabase = makeClient();
+
+// ============================================================
+// Helpers
+// ============================================================
+const $ = (id) => document.getElementById(id);
+const toast = (msg) => {
+  const el = $("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.remove("show"), 2000);
+};
+const fmtTime = (ts) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+function setStatus(kind, text) {
+  const dot = $("status-dot");
+  dot.classList.remove("connected", "connecting", "error");
+  if (kind) dot.classList.add(kind);
+  $("status-text").textContent = text;
+}
+
+// ============================================================
+// State
+// ============================================================
+let currentUserId = null;
+let realtimeChannel = null;
+let seen = new Set();  // dedupe by message id
+
+// ============================================================
+// Rendering
+// ============================================================
+function appendMessage({ id, role, content, mediaUrl, ts }) {
+  if (id && seen.has(id)) return;
+  if (id) seen.add(id);
+  $("empty-hint")?.classList.add("hide");
+
+  const el = document.createElement("div");
+  el.className = `msg ${role}`;
+  el.innerHTML = "";
+
+  const text = document.createElement("div");
+  text.textContent = content || "";
+  el.appendChild(text);
+
+  if (mediaUrl) {
+    if (/\.(png|jpe?g|gif|webp)$/i.test(mediaUrl)) {
+      const img = document.createElement("img");
+      img.src = mediaUrl;
+      el.appendChild(img);
+    } else {
+      const a = document.createElement("a");
+      a.href = mediaUrl;
+      a.target = "_blank";
+      a.rel = "noreferrer";
+      a.textContent = mediaUrl;
+      el.appendChild(a);
+    }
+  }
+
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  meta.textContent = fmtTime(ts);
+  el.appendChild(meta);
+
+  const box = $("messages");
+  box.appendChild(el);
+  box.scrollTop = box.scrollHeight;
+}
+
+// ============================================================
+// Auth (direct fetch, no supabase.auth.* — avoids hangs)
+// ============================================================
+async function signInDirect(email, password, timeoutMs = 15000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort("timeout"), timeoutMs);
+  try {
+    const r = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+      method: "POST",
+      headers: { apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error_description || data.msg || data.message || `HTTP ${r.status}`);
+    return data;
+  } catch (e) {
+    clearTimeout(timer);
+    if (e?.name === "AbortError") throw new Error(`请求超时（${timeoutMs/1000}s）`);
+    throw e;
+  }
+}
+
+async function signUpDirect(email, password, timeoutMs = 15000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort("timeout"), timeoutMs);
+  try {
+    const r = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
+      method: "POST",
+      headers: { apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error_description || data.msg || data.message || `HTTP ${r.status}`);
+    return data;
+  } catch (e) {
+    clearTimeout(timer);
+    if (e?.name === "AbortError") throw new Error(`请求超时（${timeoutMs/1000}s）`);
+    throw e;
+  }
+}
+
+async function enterAppWithSession(session) {
+  currentSession = session;
+  writeSession(session);
+  // Re-create client so all future queries carry the new auth header
+  supabase = makeClient();
+  if (supabase.realtime?.setAuth) supabase.realtime.setAuth(session.access_token);
+
+  currentUserId = session.user.id;
+  $("login").classList.add("hide");
+  $("app").classList.remove("hide");
+  $("user-email").textContent = session.user.email ?? session.user.id;
+
+  await loadHistory();
+  await subscribe();
+}
+
+async function exitApp() {
+  currentUserId = null;
+  currentSession = null;
+  clearSessionStorage();
+  if (realtimeChannel) {
+    supabase.removeChannel(realtimeChannel).catch(() => {});
+    realtimeChannel = null;
+  }
+  supabase = makeClient();
+  $("login").classList.remove("hide");
+  $("app").classList.add("hide");
+  setStatus(null, "离线");
+}
+
+$("btn-login").addEventListener("click", async () => {
+  const email = $("li-email").value.trim();
+  const password = $("li-pw").value;
+  if (!email || !password) return toast("请填写邮箱和密码");
+  $("btn-login").disabled = true;
+  try {
+    const session = await signInDirect(email, password);
+    await enterAppWithSession(session);
+  } catch (e) {
+    toast(`登录失败：${e.message || e}`);
+  } finally {
+    $("btn-login").disabled = false;
+  }
+});
+
+$("btn-signup").addEventListener("click", async () => {
+  const email = $("li-email").value.trim();
+  const password = $("li-pw").value;
+  if (!email || !password) return toast("请填写邮箱和密码");
+  $("btn-signup").disabled = true;
+  try {
+    const data = await signUpDirect(email, password);
+    // Supabase returns error already-registered with specific message; fall through.
+    if (data.session?.access_token) {
+      // Auto-signed-in (email-confirm disabled)
+      await enterAppWithSession(data.session);
+    } else if (data.user) {
+      toast("注册成功，请确认邮件后再登录");
+    }
+  } catch (e) {
+    const m = (e.message || String(e)).toLowerCase();
+    if (m.includes("already") || m.includes("registered")) {
+      toast("该邮箱已注册，直接登录即可");
+    } else {
+      toast(`注册失败：${e.message || e}`);
+    }
+  } finally {
+    $("btn-signup").disabled = false;
+  }
+});
+
+$("li-pw").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") $("btn-login").click();
+});
+
+$("btn-logout").addEventListener("click", async () => {
+  await exitApp();
+});
+
+// Bootstrap — if we already have a session in localStorage, go straight into the app
+if (currentSession) {
+  enterAppWithSession(currentSession).catch((e) => {
+    toast(`自动登录失败：${e.message || e}，请重新登录`);
+    exitApp();
+  });
+}
+
+// ============================================================
+// 历史消息
+// ============================================================
+async function loadHistory() {
+  if (!currentUserId) return;
+
+  // 并行拉 messages（我自己发的）和 replies（bot 回的）
+  const [msgs, reps] = await Promise.all([
+    supabase
+      .from("messages")
+      .select("id, content, media_url, created_at")
+      .eq("sender_id", currentUserId)
+      .eq("conversation_id", currentUserId)
+      .order("created_at", { ascending: true })
+      .limit(200),
+    supabase
+      .from("replies")
+      .select("id, content, media_url, created_at")
+      .eq("conversation_id", currentUserId)
+      .order("created_at", { ascending: true })
+      .limit(200),
+  ]);
+
+  if (msgs.error) return toast(`读取消息失败：${msgs.error.message}`);
+  if (reps.error) return toast(`读取回复失败：${reps.error.message}`);
+
+  // 按时间合并
+  const all = [
+    ...(msgs.data || []).map((m) => ({
+      id: `m:${m.id}`, role: "me", content: m.content,
+      mediaUrl: m.media_url, ts: new Date(m.created_at).getTime(),
+    })),
+    ...(reps.data || []).map((r) => ({
+      id: `r:${r.id}`, role: "bot", content: r.content,
+      mediaUrl: r.media_url, ts: new Date(r.created_at).getTime(),
+    })),
+  ].sort((a, b) => a.ts - b.ts);
+
+  $("messages").innerHTML = "";
+  $("empty-hint")?.classList.remove("hide");
+  for (const m of all) appendMessage(m);
+}
+
+// ============================================================
+// Realtime: 订阅 bot 回复
+// ============================================================
+async function subscribe() {
+  if (!currentUserId) return;
+  if (realtimeChannel) await supabase.removeChannel(realtimeChannel).catch(() => {});
+
+  setStatus("connecting", "连接中…");
+  realtimeChannel = supabase
+    .channel(`mychat-${currentUserId}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "INSERT",
+        schema: "public",
+        table: "replies",
+        filter: `conversation_id=eq.${currentUserId}`,
+      },
+      (payload) => {
+        const r = payload.new;
+        appendMessage({
+          id: `r:${r.id}`,
+          role: "bot",
+          content: r.content,
+          mediaUrl: r.media_url,
+          ts: new Date(r.created_at).getTime(),
+        });
+      },
+    )
+    .subscribe((status) => {
+      if (status === "SUBSCRIBED") setStatus("connected", "已连接");
+      else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") setStatus("error", "连接错误");
+      else if (status === "CLOSED") setStatus(null, "已断开");
+    });
+}
+
+// ============================================================
+// 发送消息
+// ============================================================
+async function sendMessage(text) {
+  if (!text || !currentUserId) return;
+
+  const optimisticId = `opt:${Date.now()}`;
+  appendMessage({
+    id: optimisticId,
+    role: "me",
+    content: text,
+    ts: Date.now(),
+  });
+
+  const { data, error } = await supabase
+    .from("messages")
+    .insert({
+      sender_id: currentUserId,
+      conversation_id: currentUserId,
+      content: text,
+      type: "text",
+    })
+    .select("id")
+    .single();
+
+  if (error) {
+    toast(`发送失败：${error.message}`);
+    return;
+  }
+
+  // 用真 id 替换本地 optimistic（避免回看历史时再重复显示）
+  seen.delete(optimisticId);
+  seen.add(`m:${data.id}`);
+}
+
+$("btn-send").addEventListener("click", () => {
+  const txt = $("input").value.trim();
+  if (!txt) return;
+  $("input").value = "";
+  sendMessage(txt);
+});
+
+$("input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    $("btn-send").click();
+  }
+});
+
+// ============================================================
+// 启动
+// ============================================================
+refreshSession();
+</script>
+</body>
+</html>

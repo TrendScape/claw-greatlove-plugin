@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>GreatLove · OpenClaw 插件 Token 管理</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  :root { --bg:#fafafa; --card:#fff; --line:#e5e5e5; --fg:#1a1a1a; --muted:#666; --accent:#e91e63; --danger:#dc2626; }
+  * { box-sizing: border-box; }
+  body { font: 15px/1.55 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--fg); margin: 0; padding: 24px; }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 8px; }
+  .sub { color: var(--muted); margin-bottom: 24px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 16px; }
+  .row { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+  label { display: block; color: var(--muted); font-size: 13px; margin-bottom: 6px; }
+  input[type=text], input[type=email], input[type=password] { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+  button { padding: 10px 16px; background: var(--accent); color: #fff; border: 0; border-radius: 8px; font: inherit; cursor: pointer; }
+  button.ghost { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+  button.danger { background: var(--danger); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  th { color: var(--muted); font-weight: 500; }
+  code.token { font-family: ui-monospace, Menlo, monospace; font-size: 12px; word-break: break-all; background: #f4f4f5; padding: 4px 6px; border-radius: 4px; }
+  .toast { position: fixed; top: 16px; right: 16px; background: #111; color: #fff; padding: 10px 14px; border-radius: 8px; font-size: 14px; opacity: 0; transition: .2s; z-index: 10; }
+  .toast.show { opacity: 1; }
+  .hide { display: none; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: #ecfdf5; color: #047857; }
+  .pill.off { background: #fef2f2; color: #b91c1c; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>OpenClaw 插件 Token 管理</h1>
+  <div class="sub">生成一个 Token，粘贴到 OpenClaw 的 GreatLove 通道配置里，你的 APP 就能和 AI 对话了。</div>
+
+  <!-- 未登录视图 -->
+  <div class="card" id="login-card">
+    <h3 style="margin-top:0">登录 GreatLove 账号</h3>
+    <label>邮箱</label>
+    <input id="email" type="email" placeholder="you@example.com" />
+    <label style="margin-top:12px">密码</label>
+    <input id="password" type="password" />
+    <div class="row" style="margin-top:12px; justify-content: space-between;">
+      <button id="btn-login">登录</button>
+      <button id="btn-signup" class="ghost">注册新账号</button>
+    </div>
+    <div class="hint">已登录会话保存在浏览器本地；刷新页面会自动恢复。</div>
+  </div>
+
+  <!-- 已登录视图 -->
+  <div class="card hide" id="main-card">
+    <div class="row" style="justify-content: space-between;">
+      <div>
+        <div style="font-size:13px;color:var(--muted)">已登录</div>
+        <div id="user-email" style="font-weight:500"></div>
+      </div>
+      <button id="btn-logout" class="ghost">退出</button>
+    </div>
+  </div>
+
+  <div class="card hide" id="new-token-card">
+    <h3 style="margin-top:0">生成新 Token</h3>
+    <label>备注名（可选，例如"我的电脑"）</label>
+    <input id="token-name" type="text" placeholder="我的电脑" />
+    <div style="margin-top:12px">
+      <button id="btn-create">生成 Token</button>
+    </div>
+  </div>
+
+  <div class="card hide" id="fresh-token-card">
+    <h3 style="margin-top:0; color: var(--accent)">新 Token 已生成</h3>
+    <div style="margin-bottom:8px">只会显示这一次，请立即复制到 OpenClaw：</div>
+    <code class="token" id="fresh-token"></code>
+    <div class="row" style="margin-top:12px">
+      <button id="btn-copy">复制 Token</button>
+      <button id="btn-copy-url" class="ghost">复制 apiUrl</button>
+      <button id="btn-dismiss" class="ghost">我已复制</button>
+    </div>
+    <div class="hint">
+      在 OpenClaw 里配置 GreatLove 通道：<br />
+      <code>apiUrl</code>: <span id="api-url-display"></span><br />
+      <code>pluginToken</code>: （上面的 token）
+    </div>
+  </div>
+
+  <div class="card hide" id="tokens-card">
+    <h3 style="margin-top:0">已有 Token</h3>
+    <table id="tokens-table">
+      <thead><tr><th>备注</th><th>状态</th><th>最后使用</th><th></th></tr></thead>
+      <tbody id="tokens-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script type="module">
+// ============================================================
+// 配置
+// ============================================================
+const SUPABASE_URL = "https://edaygteqqoqezshlxmmx.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_l4cLCAsFLKNjqYr5zekVmw_IPiUxha2";
+const API_URL = `${SUPABASE_URL}/functions/v1/greatlove-plugin`;
+
+// ============================================================
+// Supabase client（CDN 加载，生产上改成你 APP 里已有的 client）
+// ============================================================
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true },
+});
+
+// ============================================================
+// UI helpers
+// ============================================================
+const $ = (id) => document.getElementById(id);
+const toast = (msg) => {
+  const el = $("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  setTimeout(() => el.classList.remove("show"), 1800);
+};
+
+function showView(isLoggedIn) {
+  $("login-card").classList.toggle("hide", isLoggedIn);
+  $("main-card").classList.toggle("hide", !isLoggedIn);
+  $("new-token-card").classList.toggle("hide", !isLoggedIn);
+  $("tokens-card").classList.toggle("hide", !isLoggedIn);
+}
+
+function fmtDate(s) {
+  if (!s) return "—";
+  return new Date(s).toLocaleString();
+}
+
+// ============================================================
+// Auth
+// ============================================================
+async function refreshSession() {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (session) {
+    $("user-email").textContent = session.user.email ?? session.user.id;
+    showView(true);
+    await loadTokens();
+  } else {
+    showView(false);
+  }
+}
+
+$("btn-login").addEventListener("click", async () => {
+  const email = $("email").value.trim();
+  const password = $("password").value;
+  if (!email || !password) return toast("请填写邮箱和密码");
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) return toast(`登录失败：${error.message}`);
+  await refreshSession();
+});
+
+$("btn-signup").addEventListener("click", async () => {
+  const email = $("email").value.trim();
+  const password = $("password").value;
+  if (!email || !password) return toast("请填写邮箱和密码");
+  const { error } = await supabase.auth.signUp({ email, password });
+  if (error) return toast(`注册失败：${error.message}`);
+  toast("注册成功，请查收邮件确认后再登录");
+});
+
+$("btn-logout").addEventListener("click", async () => {
+  await supabase.auth.signOut();
+  await refreshSession();
+});
+
+// ============================================================
+// Tokens CRUD (靠 RLS 保护：users manage own tokens)
+// ============================================================
+async function loadTokens() {
+  const { data, error } = await supabase
+    .from("plugin_tokens")
+    .select("id, name, enabled, created_at, last_used")
+    .order("created_at", { ascending: false });
+  if (error) return toast(`读取失败：${error.message}`);
+  renderTokens(data || []);
+}
+
+function renderTokens(rows) {
+  const tbody = $("tokens-body");
+  tbody.innerHTML = "";
+  if (rows.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="4" style="color:var(--muted);text-align:center">还没有 Token</td></tr>';
+    return;
+  }
+  for (const r of rows) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td>${r.name || "—"}</td>
+      <td><span class="pill ${r.enabled ? "" : "off"}">${r.enabled ? "启用" : "已吊销"}</span></td>
+      <td>${fmtDate(r.last_used)}</td>
+      <td>
+        ${r.enabled
+          ? `<button class="ghost danger" data-revoke="${r.id}">吊销</button>`
+          : `<button class="ghost" data-delete="${r.id}">删除</button>`}
+      </td>
+    `;
+    tbody.appendChild(tr);
+  }
+}
+
+$("tokens-body").addEventListener("click", async (e) => {
+  const target = e.target;
+  if (!(target instanceof HTMLElement)) return;
+  const revokeId = target.getAttribute("data-revoke");
+  const deleteId = target.getAttribute("data-delete");
+  if (revokeId) {
+    const { error } = await supabase.from("plugin_tokens").update({ enabled: false }).eq("id", revokeId);
+    if (error) return toast(`吊销失败：${error.message}`);
+    toast("已吊销");
+    await loadTokens();
+  } else if (deleteId) {
+    if (!confirm("确认删除？")) return;
+    const { error } = await supabase.from("plugin_tokens").delete().eq("id", deleteId);
+    if (error) return toast(`删除失败：${error.message}`);
+    toast("已删除");
+    await loadTokens();
+  }
+});
+
+// ============================================================
+// 新建 Token
+// ============================================================
+$("btn-create").addEventListener("click", async () => {
+  const name = $("token-name").value.trim() || null;
+  // 让 DB 用默认值生成 token（encode(gen_random_bytes(32), 'hex')）
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return toast("请先登录");
+  const { data, error } = await supabase
+    .from("plugin_tokens")
+    .insert({ user_id: user.id, name })
+    .select("token, id")
+    .single();
+  if (error) return toast(`创建失败：${error.message}`);
+
+  $("fresh-token").textContent = data.token;
+  $("api-url-display").textContent = API_URL;
+  $("fresh-token-card").classList.remove("hide");
+  $("token-name").value = "";
+  await loadTokens();
+});
+
+$("btn-copy").addEventListener("click", async () => {
+  await navigator.clipboard.writeText($("fresh-token").textContent || "");
+  toast("Token 已复制");
+});
+$("btn-copy-url").addEventListener("click", async () => {
+  await navigator.clipboard.writeText(API_URL);
+  toast("apiUrl 已复制");
+});
+$("btn-dismiss").addEventListener("click", () => {
+  $("fresh-token").textContent = "";
+  $("fresh-token-card").classList.add("hide");
+});
+
+// ============================================================
+// 启动
+// ============================================================
+supabase.auth.onAuthStateChange(() => refreshSession());
+refreshSession();
+</script>
+</body>
+</html>

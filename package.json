@@ -1,0 +1,90 @@
+{
+  "name": "@greatlove/openclaw-plugin",
+  "version": "0.1.0",
+  "description": "GreatLove APP channel plugin for OpenClaw",
+  "keywords": [
+    "bot",
+    "channel",
+    "greatlove",
+    "openclaw"
+  ],
+  "homepage": "https://github.com/microblue/claw-greatlove-plugin",
+  "license": "MIT",
+  "author": "GreatLove Team",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/microblue/claw-greatlove-plugin.git"
+  },
+  "files": [
+    "index.ts",
+    "src/**/*.ts",
+    "openclaw.plugin.json"
+  ],
+  "type": "module",
+  "packageManager": "pnpm@10.33.0",
+  "main": "index.ts",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint index.ts src",
+    "lint:fix": "eslint --fix index.ts src && pnpm format",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "type-check": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@sinclair/typebox": "^0.34.49",
+    "@supabase/supabase-js": "^2.45.0",
+    "@types/qrcode": "^1.5.6",
+    "qrcode": "^1.5.4",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@vitest/coverage-v8": "^3.2.4",
+    "prettier": "^3.3.0",
+    "typescript": "^5.3.0",
+    "vitest": "^3.2.4"
+  },
+  "peerDependencies": {
+    "openclaw": ">=2026.3.24"
+  },
+  "openclaw": {
+    "compat": {
+      "pluginApi": ">=2026.3.24"
+    },
+    "build": {
+      "openclawVersion": "2026.3.24"
+    },
+    "extensions": [
+      "./index.ts"
+    ],
+    "channels": [
+      "greatlove"
+    ],
+    "installDependencies": true,
+    "channel": {
+      "id": "greatlove",
+      "label": "GreatLove",
+      "selectionLabel": "GreatLove APP",
+      "docsPath": "https://github.com/microblue/claw-greatlove-plugin",
+      "docsLabel": "documentation",
+      "blurb": "GreatLove APP messaging channel integration",
+      "order": 80,
+      "aliases": [
+        "gl",
+        "love"
+      ]
+    },
+    "install": {
+      "minHostVersion": ">=2026.3.24",
+      "npmSpec": "@greatlove/openclaw-plugin",
+      "localPath": ".",
+      "defaultChoice": "npm"
+    }
+  }
+}
